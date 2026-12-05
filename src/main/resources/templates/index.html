@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- src/main/resources/templates/index.html -->
+<html lang="uz" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="_csrf" th:content="${_csrf.token}"/>
+  <meta name="_csrf_header" th:content="${_csrf.headerName}"/>
+  <title>Stadion24</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <script src="https://api-maps.yandex.ru/2.1/?lang=uz_UZ"></script>
+  <style type="text/tailwindcss">
+    @layer components {
+      .card{@apply bg-slate-900/80 border border-slate-700/80 rounded-3xl p-4 space-y-3 shadow-xl}
+      .btn{@apply px-3 py-2 rounded-xl text-xs font-black bg-emerald-500 text-slate-950 active:scale-95 transition}
+      .btn2{@apply px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700 active:scale-95 transition}
+      .btn-r{@apply px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30 active:scale-95 transition}
+      .inp{@apply w-full px-4 py-2.5 rounded-2xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:border-emerald-500}
+      .badge{@apply px-2.5 py-1 rounded-xl text-[10px] font-extrabold border bg-slate-800 text-slate-300 border-slate-700}
+      .ok{@apply bg-emerald-500/10 text-emerald-400 border-emerald-500/30}
+      .warn{@apply bg-amber-500/10 text-amber-400 border-amber-500/30}
+      .bad{@apply bg-rose-500/10 text-rose-400 border-rose-500/30}
+      .row{@apply flex justify-between items-center text-xs}
+      .tabs{@apply flex gap-1 overflow-x-auto bg-slate-950 p-1.5 rounded-2xl border border-slate-800 text-xs font-bold}
+      .tabs a{@apply px-3 py-2 rounded-xl whitespace-nowrap text-slate-400 cursor-pointer}
+      .tabs a.on{@apply bg-emerald-500 text-slate-950}
+      dialog{@apply bg-slate-900 text-white rounded-3xl p-5 w-[92vw] max-w-md border border-slate-700 space-y-3}
+      dialog::backdrop{background:rgba(2,6,23,.85)}
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-50 min-h-screen pb-24 font-sans">
+<div class="max-w-md mx-auto p-3 space-y-3">
+  <header class="card !space-y-0 row">
+    <div><b class="text-emerald-400 tracking-wider">STADION24</b>
+      <div class="text-[11px] text-slate-400" th:text="${user.fullName}">Ism</div></div>
+    <div class="flex gap-2 items-center">
+      <span class="badge ok" th:text="${roleLabel}">User</span>
+      <form th:action="@{/logout}" method="post"><button class="btn2">Chiqish</button></form>
+    </div>
+  </header>
+
+  <!-- Asosiy kontent: tab bosilganda shu yerga HTML keladi -->
+  <main id="main" th:hx-get="@{/tab/{t}(t=${tabs[0].key})}" hx-trigger="load"></main>
+</div>
+
+<nav class="fixed bottom-3 inset-x-3 max-w-md mx-auto bg-slate-900/95 border border-slate-700 rounded-full flex justify-around py-2 z-40">
+  <a th:each="t, stat : ${tabs}" th:text="${t.label}" th:hx-get="@{/tab/{k}(k=${t.key})}" hx-target="#main"
+     class="text-[11px] font-bold cursor-pointer px-2"
+     th:classappend="${stat.first} ? 'text-emerald-400' : 'text-slate-400'"
+     onclick="document.querySelectorAll('nav a').forEach(a=>{a.classList.remove('text-emerald-400');a.classList.add('text-slate-400')});this.classList.remove('text-slate-400');this.classList.add('text-emerald-400')"></a>
+</nav>
+
+<dialog id="dlg" hx-on::after-swap="this.showModal()"></dialog>
+<div id="toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-2xl text-xs font-bold bg-slate-900 border border-slate-700"></div>
+
+<script th:src="@{/app.js}"></script>
+</body>
+</html>

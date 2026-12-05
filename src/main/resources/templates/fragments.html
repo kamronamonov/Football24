@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<!-- src/main/resources/templates/fragments.html — barcha bo'laklar bitta faylda -->
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- ============ UMUMIY ============ -->
+<th:block th:fragment="blank"></th:block>
+
+<!-- Sub-tab paneli: items = [{key,label}], base = /owner yoki /admin -->
+<nav th:fragment="tabs(items, base, active)" class="tabs">
+  <a th:each="t : ${items}" th:text="${t.label}" th:classappend="${t.key==active} ? 'on'"
+     th:hx-get="@{${base}+'/'+${t.key}}" hx-target="#sub" hx-swap="innerHTML"
+     onclick="this.parentNode.querySelectorAll('a').forEach(a=>a.classList.remove('on'));this.classList.add('on')"></a>
+</nav>
+
+<span th:fragment="status(s)" class="badge"
+      th:classappend="${#strings.contains('CONFIRMED PAID COMPLETED APPROVED',s)} ? 'ok' : (${s=='PENDING' or s=='HELD'} ? 'warn' : 'bad')"
+      th:text="${@fmt.status(s)}"></span>
+
+<div th:fragment="empty(text)" class="card text-center text-xs text-slate-500" th:text="${text}"></div>
+
+<!-- ============ FOYDALANUVCHI ============ -->
+<section th:fragment="stadiums" class="space-y-3">
+  <div class="card">
+    <div class="row"><b class="text-emerald-400" th:text="${address}">Toshkent</b>
+      <button class="btn" hx-get="/m/location" hx-target="#dlg">Xarita</button></div>
+    <div class="flex gap-2 overflow-x-auto text-[11px]">
+      <button th:each="a : ${areas}" class="btn2 whitespace-nowrap" th:text="${a.name}"
+              hx-get="/stadiums" th:hx-vals="|{'lat':${a.lat},'lon':${a.lon},'address':'${a.name}'}|" hx-target="#main"></button>
+    </div>
+  </div>
+  <div th:replace="~{::list}"></div>
+  <div id="slots"></div>
+</section>
+
+<div th:fragment="list" class="space-y-3">
+  <th:block th:if="${#lists.isEmpty(stadiums)}"><div th:replace="~{::empty('Hozircha faol maydonlar topilmadi.')}"></div></th:block>
+  <div th:each="s : ${stadiums}" class="card cursor-pointer" th:hx-get="@{/stadiums/{id}/slots(id=${s.id})}" hx-target="#slots"
+       onclick="setTimeout(()=>slots.scrollIntoView({behavior:'smooth'}),300)">
+    <div class="relative h-40 rounded-2xl overflow-hidden">
+      <img th:src="${s.imageUrl ?: @fmt.defaultImg}" class="w-full h-full object-cover" alt="">
+      <div class="absolute inset-0 bg-gradient-to-t from-slate-950/95 to-transparent"></div>
+      <span th:if="${s.distanceKm != null}" class="badge absolute top-2 right-2" th:text="${s.distanceKm}+' km'"></span>
+      <div class="absolute bottom-3 left-3"><b th:text="${s.name}"></b><div class="text-[11px] text-slate-300" th:text="${s.address}"></div></div>
+    </div>
+    <div class="row"><span class="badge ok" th:text="${@fmt.sum(s.hourlyPrice)}+'/soat'"></span>
+      <span class="text-slate-400">Zaklad: <span th:text="${s.depositPercent}"></span>%</span></div>
+  </div>
+</div>
+
+<section th:fragment="slots" class="card border-emerald-500/30">
+  <div class="row"><b th:text="${stadium.name}"></b>
+    <input type="date" name="date" th:value="${date}" class="inp !w-auto" th:hx-get="@{/stadiums/{id}/slots(id=${stadium.id})}" hx-target="#slots"></div>
+  <div th:if="${#lists.isEmpty(slots)}" class="text-xs text-slate-400 text-center py-4">Ushbu sanaga slotlar ochilmagan.</div>
+  <div class="grid grid-cols-2 gap-2">
+    <button th:each="s : ${slots}" th:disabled="${!s.free}" class="btn2 !p-3 text-center disabled:opacity-50"
+            th:classappend="${s.held} ? 'bad'" th:hx-get="@{/m/book/{id}(id=${s.id})}" hx-target="#dlg">
+      <div class="font-black" th:text="${s.label}">18:00 - 19:00</div>
+      <div class="text-[10px]" th:classappend="${s.free} ? 'text-emerald-400'" th:text="${s.free ? 'Bo''sh' : (s.held ? '10 min kutish' : 'Yopilgan')}"></div>
+    </button>
+  </div>
+</section>
+
+<!-- Modal: bron tasdiqlash -->
+<div th:fragment="m-book">
+  <h4 class="font-black text-base">Shu vaqtni band qilasizmi?</h4>
+  <p class="text-xs text-slate-400">To'lov uchun <b class="text-emerald-400">10 daqiqa</b> beriladi, slot shu vaqtda muzlatiladi.</p>
+  <div class="card !p-3 text-xs">
+    <div class="row"><span>Maydon</span><b th:text="${stadium.name}"></b></div>
+    <div class="row"><span>Vaqt</span><b class="text-emerald-400" th:text="${slot.label}+' ('+${slot.date}+')'"></b></div>
+    <div class="row"><span>Zaklad</span><b class="text-emerald-400" th:text="${@fmt.sum(deposit)}"></b></div>
+  </div>
+  <div class="grid grid-cols-2 gap-2">
+    <button class="btn2" onclick="dlg.close()">Yo'q</button>
+    <button class="btn" th:hx-post="@{/bookings/reserve/{id}(id=${slot.id})}" hx-target="#dlg">Ha</button>
+  </div>
+</div>
+
+<!-- Modal: to'lov (hold) — taymer serverdan har soniyada keladi, JS kerak emas -->
+<div th:fragment="m-pay">
+  <div class="row"><h4 class="font-black text-base">Muzlatilgan vaqt</h4><button class="btn2" onclick="dlg.close()">✕</button></div>
+  <div th:replace="~{::timer}"></div>
+  <div class="card !p-3 text-xs">
+    <div class="row"><span>Stadion</span><b th:text="${b.stadiumName}"></b></div>
+    <div class="row"><span>Vaqt</span><b th:text="${b.timeLabel}"></b></div>
+    <div class="row"><span>Zaklad</span><b class="text-emerald-400" th:text="${@fmt.sum(b.depositAmount)}"></b></div>
+  </div>
+  <div class="grid grid-cols-2 gap-2">
+    <button th:each="p : ${providers}" th:text="${p}" class="btn2 !py-3" th:classappend="${p=='CASH'} ? 'col-span-2 ok'"
+            th:hx-post="@{/payments/{id}/{p}(id=${b.id},p=${p})}" hx-target="#main" hx-swap="innerHTML"
+            hx-on::after-request="if(event.detail.successful)dlg.close()"></button>
+  </div>
+  <button class="btn-r w-full" th:hx-post="@{/bookings/{id}/cancel(id=${b.id})}" hx-target="#main" onclick="dlg.close()">Muzlatishni bekor qilish</button>
+</div>
+
+<!-- Taymer: har 1 soniyada o'zini yangilaydi; tugasa server HX-Refresh qaytaradi -->
+<div th:fragment="timer" th:hx-get="@{/bookings/{id}/timer(id=${b.id})}" hx-trigger="every 1s" hx-swap="outerHTML"
+     class="card !p-3 bad row">
+  <span class="font-bold text-[10px] uppercase">To'lov uchun qolgan vaqt</span>
+  <b class="font-mono text-xl text-rose-500" th:text="${@fmt.timer(b.secondsLeft)}">10:00</b>
+</div>
+
+<section th:fragment="my-games" class="space-y-3">
+  <div class="row card"><b>Mening o'yinlarim</b><button class="btn2" hx-get="/tab/my-games" hx-target="#main">Yangilash</button></div>
+  <th:block th:if="${#lists.isEmpty(bookings)}"><div th:replace="~{::empty('Hozircha o\'yin band qilinmagan.')}"></div></th:block>
+  <div th:each="b : ${bookings}" th:id="'g'+${b.id}" class="card" th:classappend="${b.status=='PENDING'} ? 'border-rose-500/60'">
+    <div class="row">
+      <div class="flex gap-3 items-center"><img th:src="${b.stadiumImage ?: @fmt.defaultImg}" class="w-12 h-12 rounded-2xl object-cover" alt="">
+        <div><b th:text="${b.stadiumName}"></b><div class="text-[11px] text-emerald-400" th:text="${b.timeLabel}"></div></div></div>
+      <span th:replace="~{::status(${b.status})}"></span>
+    </div>
+    <div class="row card !p-2.5"><span class="text-slate-400">Zaklad</span><b th:text="${@fmt.sum(b.depositAmount)}"></b></div>
+
+    <!-- Muzlatilgan buyurtma -->
+    <div th:if="${b.status=='PENDING'}" class="grid grid-cols-2 gap-2">
+      <button class="btn-r" th:hx-post="@{/bookings/{id}/cancel(id=${b.id})}" hx-target="#main">Bekor qilish</button>
+      <button class="btn" th:hx-get="@{/m/pay/{id}(id=${b.id})}" hx-target="#dlg">To'lov qilish</button>
+    </div>
+
+    <!-- Fikr-mulohaza -->
+    <form th:if="${(b.status=='CONFIRMED' or b.status=='COMPLETED') and !b.feedbackSubmitted}" class="card !p-3 border-emerald-500/40"
+          th:hx-post="@{/feedbacks/{id}(id=${b.id})}" th:hx-target="'#g'+${b.id}" hx-swap="outerHTML">
+      <b class="text-xs">O'yin muvaffaqiyatli tugadimi?</b>
+      <div class="grid grid-cols-2 gap-2 text-xs font-bold">
+        <label class="btn2 text-center has-[:checked]:bg-emerald-500/30"><input type="radio" name="ok" value="true" class="hidden" checked>Ha</label>
+        <label class="btn2 text-center has-[:checked]:bg-rose-500/30"><input type="radio" name="ok" value="false" class="hidden">Yo'q</label>
+      </div>
+      <select name="rating" class="inp"><option th:each="n : ${#numbers.sequence(5,1,-1)}" th:value="${n}" th:text="${'★'.repeat(n)}"></option></select>
+      <textarea name="comment" rows="2" class="inp" placeholder="Fikr yoki muammo..."></textarea>
+      <input name="contactPhone" type="tel" pattern="\+998[0-9]{9}" th:value="${phone}" class="inp" placeholder="Aloqa uchun +998... (muammo bo'lsa majburiy)">
+      <button class="btn w-full">Yuborish</button>
+    </form>
+    <div th:if="${b.feedbackSubmitted}" class="text-[10px] text-emerald-400 text-center">✓ Fikr qoldirilgan</div>
+  </div>
+</section>
+
+<section th:fragment="profile" class="space-y-3">
+  <div class="card flex items-center gap-4">
+    <img th:src="${user.avatarUrl ?: @fmt.defaultAvatar}" class="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500/50" alt="">
+    <div><b th:text="${user.fullName}"></b><div class="text-xs text-slate-400 font-mono" th:text="'@'+${user.username}"></div></div>
+  </div>
+  <form class="card" hx-put="/profile" hx-encoding="multipart/form-data" hx-swap="none">
+    <b class="text-sm">Sozlamalar</b>
+    <input type="file" name="avatar" accept="image/*" class="inp">
+    <input class="inp" name="fullName" th:value="${user.fullName}" required>
+    <input class="inp" name="oldPassword" type="password" placeholder="Eski parol (ixtiyoriy)">
+    <input class="inp" name="newPassword" type="password" placeholder="Yangi parol (kamida 4)" minlength="4">
+    <button class="btn w-full">Saqlash</button>
+  </form>
+</section>
+
+<!-- ============ MAYDON EGASI ============ -->
+<section th:fragment="owner" class="space-y-3">
+  <div th:replace="~{::wallet}"></div>
+  <div th:replace="~{::tabs(${subs}, '/owner', 'stadiums')}"></div>
+  <div id="sub" hx-get="/owner/stadiums" hx-trigger="load"></div>
+</section>
+
+<div th:fragment="wallet" id="wallet" class="card border-emerald-500/30" hx-get="/owner/wallet" hx-trigger="walletChanged from:body" hx-swap="outerHTML">
+  <div class="row"><div><span class="text-[10px] font-black text-emerald-400 uppercase">Hamyon</span>
+    <h3 class="text-2xl font-black" th:text="${@fmt.sum(w.balance)}"></h3></div>
+    <button class="btn" hx-get="/m/payout" hx-target="#dlg">Pulni yechish</button></div>
+  <div class="row"><span class="text-slate-400">Muzlatilgan zakladlar</span><b class="text-amber-400" th:text="${@fmt.sum(w.frozenBalance)}"></b></div>
+  <div class="row"><span class="text-slate-400">Naqd tushum</span><b class="text-sky-400" th:text="${@fmt.sum(w.cashIncome)}"></b></div>
+</div>
+
+<div th:fragment="owner-stadiums" class="space-y-3">
+  <th:block th:if="${#lists.isEmpty(stadiums)}"><div th:replace="~{::empty('Hozircha stadion yo\'q.')}"></div></th:block>
+  <div th:each="s : ${stadiums}" class="card">
+    <div class="relative h-36 rounded-2xl overflow-hidden"><img th:src="${s.imageUrl ?: @fmt.defaultImg}" class="w-full h-full object-cover" alt="">
+      <div class="absolute inset-0 bg-gradient-to-t from-slate-950/95 to-transparent"></div>
+      <div class="absolute bottom-3 left-3 right-3 row"><b th:text="${s.name}"></b>
+        <span class="badge" th:classappend="${s.active} ? 'ok' : 'warn'" th:text="${s.active ? 'Faol' : 'Kutilmoqda'}"></span></div></div>
+    <div class="row"><b class="text-emerald-400" th:text="${@fmt.sum(s.hourlyPrice)}+'/soat'"></b>
+      <button class="btn2" th:hx-get="@{/m/stadium/{id}(id=${s.id})}" hx-target="#dlg">Tahrirlash</button></div>
+  </div>
+</div>
+
+<form th:fragment="m-stadium" class="space-y-3" th:hx-put="@{/owner/stadiums/{id}(id=${s.id})}" hx-encoding="multipart/form-data"
+      hx-target="#sub" hx-on::after-request="if(event.detail.successful)dlg.close()">
+  <b>Stadionni tahrirlash</b>
+  <input type="file" name="image" accept="image/*" class="inp">
+  <input class="inp" name="name" th:value="${s.name}" required>
+  <div class="grid grid-cols-2 gap-2">
+    <input class="inp" name="hourlyPrice" type="number" th:value="${s.hourlyPrice}" min="10000" step="5000" required>
+    <input class="inp" name="depositPercent" type="number" th:value="${s.depositPercent}" min="10" max="100" required></div>
+  <div class="grid grid-cols-2 gap-2"><button type="button" class="btn2" onclick="dlg.close()">Bekor</button><button class="btn">Saqlash</button></div>
+</form>
+
+<div th:fragment="owner-bookings" class="card">
+  <p class="text-[11px] text-slate-400">O'yin o'tgach "Yakunlandi" bosing — 30 000 so'm komissiya ushlanadi, qolgani balansga o'tadi.</p>
+  <div th:each="b : ${bookings}" class="card !p-3">
+    <div class="row"><b th:text="'Bron #'+${b.id}"></b><span th:replace="~{::status(${b.status})}"></span></div>
+    <div class="row"><span class="text-amber-400" th:text="'Zaklad: '+${@fmt.sum(b.depositAmount)}"></span>
+      <button th:if="${b.status=='CONFIRMED' or b.status=='PAID'}" class="btn" th:hx-post="@{/owner/bookings/{id}/complete(id=${b.id})}"
+              hx-target="#sub" hx-confirm="O'yin yakunlanganini tasdiqlaysizmi?">O'yin yakunlandi</button></div>
+  </div>
+</div>
+
+<div th:fragment="owner-slots" class="space-y-3">
+  <form class="card" hx-post="/owner/slots/generate" hx-target="#slot-list" hx-swap="innerHTML">
+    <b>Slotlarni ochish</b>
+    <select name="stadiumId" class="inp" hx-get="/owner/slots/list" hx-target="#slot-list" hx-include="[name=date]">
+      <option th:each="s : ${stadiums}" th:value="${s.id}" th:text="${s.name}"></option></select>
+    <input type="date" name="date" th:value="${today}" class="inp" hx-get="/owner/slots/list" hx-target="#slot-list" hx-include="[name=stadiumId]">
+    <div class="grid grid-cols-2 gap-2"><input type="time" name="startTime" value="09:00" class="inp"><input type="time" name="endTime" value="23:59" class="inp"></div>
+    <select name="durationMinutes" class="inp">
+      <option value="60">1 soat</option><option value="90">1.5 soat</option><option value="45">45 daqiqa</option>
+      <option value="120">2 soat</option><option value="0">Butun oraliq (bitta slot)</option></select>
+    <button class="btn w-full">Slotlarni ochish</button>
+  </form>
+  <div id="slot-list" hx-get="/owner/slots/list" hx-trigger="load" hx-include="[name=stadiumId],[name=date]"></div>
+</div>
+
+<div th:fragment="slot-list" class="space-y-2">
+  <th:block th:if="${#lists.isEmpty(slots)}"><div th:replace="~{::empty('Slotlar ochilmagan.')}"></div></th:block>
+  <div th:each="s : ${slots}" class="card !p-3 row">
+    <div><b class="font-mono" th:text="${s.label}"></b> <span class="badge" th:classappend="${s.free} ? 'ok'" th:text="${s.free ? 'BO''SH' : (s.booked ? 'BAND' : 'YOPILGAN')}"></span></div>
+    <div th:if="${s.free}" class="flex gap-2">
+      <button class="btn" th:hx-post="@{/owner/slots/{id}/cash(id=${s.id})}" hx-target="#slot-list" hx-confirm="Naqd to'lov bilan band qilinsinmi?">Naqd band</button>
+      <button class="btn-r" th:hx-delete="@{/owner/slots/{id}(id=${s.id})}" hx-target="#slot-list" hx-confirm="Slot o'chirilsinmi?">🗑</button></div>
+  </div>
+</div>
+
+<form th:fragment="owner-add" class="card" hx-post="/owner/stadiums" hx-encoding="multipart/form-data" hx-target="#sub" hx-on::after-request="initOwnerMap()">
+  <b>Yangi maydon</b>
+  <input class="inp" name="name" placeholder="Stadion nomi" required>
+  <input class="inp" name="address" id="new-address" placeholder="Manzil" required>
+  <div class="grid grid-cols-2 gap-2">
+    <input class="inp" name="hourlyPrice" type="number" value="150000" min="10000" step="10000" required>
+    <input class="inp" name="depositPercent" type="number" value="30" min="10" max="100" required></div>
+  <input type="file" name="image" accept="image/*" class="inp">
+  <div id="owner-map" class="h-56 rounded-2xl overflow-hidden"></div>
+  <input type="hidden" name="latitude" id="lat" value="41.2825"><input type="hidden" name="longitude" id="lon" value="69.2135">
+  <button class="btn w-full">Stadionni saqlash</button>
+</form>
+
+<form th:fragment="m-payout" class="space-y-3" hx-post="/owner/payout" hx-swap="none" hx-on::after-request="if(event.detail.successful)dlg.close()">
+  <b>Pulni yechish so'rovi</b>
+  <input class="inp font-mono" name="cardNumber" placeholder="8600 0000 0000 0000" maxlength="19" required>
+  <input class="inp" name="amount" type="number" min="10000" step="5000" placeholder="Summa (so'm)" required>
+  <div class="grid grid-cols-2 gap-2"><button type="button" class="btn2" onclick="dlg.close()">Bekor</button><button class="btn">Yuborish</button></div>
+</form>
+
+<!-- ============ ADMIN ============ -->
+<section th:fragment="admin" class="space-y-3">
+  <div th:replace="~{::admin-stats}"></div>
+  <div th:replace="~{::tabs(${subs}, '/admin', 'payouts')}"></div>
+  <div id="sub" hx-get="/admin/payouts" hx-trigger="load"></div>
+</section>
+
+<div th:fragment="admin-stats" id="stats" class="grid grid-cols-2 gap-3" hx-get="/admin/stats" hx-trigger="statsChanged from:body" hx-swap="outerHTML">
+  <div class="card"><span class="text-[10px] text-slate-400 uppercase font-black">Stadionlar</span><h4 class="text-2xl font-black" th:text="${st.totalStadiums}"></h4></div>
+  <div class="card border-emerald-500/30">
+    <div class="row"><span class="text-[10px] text-emerald-400 uppercase font-black">Komissiya</span><button class="btn !py-1" hx-get="/m/commission" hx-target="#dlg">Yechish</button></div>
+    <h4 class="text-xl font-black text-emerald-400" th:text="${@fmt.sum(st.available)}"></h4>
+    <div class="text-[10px] text-slate-400">Jami: <span th:text="${@fmt.sum(st.total)}"></span> · Yechilgan: <span th:text="${@fmt.sum(st.withdrawn)}"></span></div>
+  </div>
+</div>
+
+<!-- Payoutlar -->
+<div th:fragment="admin-payouts" class="space-y-2">
+  <div th:each="p : ${payouts}" class="card !p-3">
+    <div class="row"><div><b th:text="|So'rov #${p.id} (Owner #${p.ownerId})|"></b>
+      <div class="text-emerald-400 font-bold" th:text="${@fmt.sum(p.amount)}"></div><div class="font-mono text-[11px] text-slate-400" th:text="'Karta: '+${p.cardNumber}"></div></div>
+      <span th:replace="~{::status(${p.status})}"></span></div>
+    <div th:if="${p.status=='PENDING'}" class="flex justify-end gap-2">
+      <button class="btn" th:hx-post="@{/admin/payouts/{id}/approve(id=${p.id})}" hx-target="#sub" hx-confirm="To'landi deb belgilaysizmi?">✅ To'landi</button>
+      <button class="btn-r" th:hx-post="@{/admin/payouts/{id}/reject(id=${p.id})}" hx-target="#sub" hx-confirm="Rad etib, pulni egasiga qaytarasizmi?">Rad etish</button></div>
+  </div>
+</div>
+
+<!-- Izohlar -->
+<div th:fragment="admin-feedbacks" class="space-y-2">
+  <div th:each="f : ${feedbacks}" class="card !p-3 text-xs">
+    <div class="row"><div><b th:text="${f.userName}+' #'+${f.userId}"></b><div class="text-emerald-400" th:text="${f.stadiumName}"></div>
+      <div th:if="${f.contactPhone}" class="text-amber-400 font-mono" th:text="'📞 '+${f.contactPhone}"></div></div>
+      <div class="text-right"><span class="badge" th:classappend="${f.successful} ? 'ok' : 'bad'" th:text="${f.successful ? 'Muvaffaqiyatli' : 'Shikoyat'}"></span>
+        <div class="text-amber-400" th:text="${'★'.repeat(f.rating)}"></div></div></div>
+    <div class="italic text-slate-300" th:text="${f.comment}"></div>
+  </div>
+</div>
+
+<!-- Baholar -->
+<div th:fragment="admin-ratings" class="space-y-2">
+  <div class="card row"><b class="text-3xl text-amber-400" th:text="${#numbers.formatDecimal(avg,1,1)}"></b><span class="text-slate-400" th:text="'Jami baholar: '+${total}+' ta'"></span></div>
+  <div th:each="r : ${items}" class="card !p-3 text-xs">
+    <b th:text="'Foydalanuvchi #'+${r.userId}"></b> <span class="text-amber-400" th:text="${'★'.repeat(r.rating)}"></span>
+    <div class="italic text-slate-400" th:text="${r.comment}"></div></div>
+</div>
+
+<!-- Foydalanuvchilar -->
+<div th:fragment="admin-users" class="space-y-2">
+  <div th:each="u : ${users}" class="card !p-3 row">
+    <div><b th:text="${u.fullName ?: u.username}"></b><div class="text-emerald-400 font-mono" th:text="${u.phoneNumber ?: u.username}"></div></div>
+    <span class="badge" th:text="'#'+${u.id}"></span></div>
+</div>
+
+<!-- Maydon egalari -->
+<div th:fragment="admin-owners" class="space-y-3">
+  <button class="btn w-full !py-3" hx-get="/m/owner-new" hx-target="#dlg">+ Yangi maydon egasi</button>
+  <div th:each="o : ${owners}" class="card" th:classappend="${o.walletFrozen} ? 'border-rose-500/40'">
+    <div class="row"><div><b th:text="${o.fullName ?: o.username}"></b><div class="text-amber-400 font-mono text-[11px]" th:text="${o.phoneNumber}"></div>
+      <div class="text-[11px] text-slate-400" th:text="'@'+${o.username}"></div></div>
+      <span class="badge" th:classappend="${o.walletFrozen} ? 'bad' : 'ok'" th:text="${o.walletFrozen ? '❄️ MUZLATILGAN' : '✅ FAOL'}"></span></div>
+    <div class="grid grid-cols-2 gap-2 text-[11px]">
+      <div class="card !p-2.5"><span class="text-emerald-400">💳 Online</span><b class="block" th:text="${@fmt.sum(o.walletBalance)}"></b></div>
+      <div class="card !p-2.5"><span class="text-amber-400">💵 Naqd</span><b class="block" th:text="${@fmt.sum(o.walletCashIncome)}"></b></div>
+      <div class="card !p-2.5"><span class="text-blue-400">🔒 Zaklad</span><b class="block" th:text="${@fmt.sum(o.walletFrozenBalance)}"></b></div>
+      <div class="card !p-2.5"><span class="text-purple-400">🏟️ Stadion</span><b class="block" th:text="${o.stadiumsCount}+' ta'"></b></div></div>
+    <div class="flex gap-2">
+      <button class="btn2 flex-1" th:hx-get="@{/m/wallet/{id}/withdraw(id=${o.id})}" hx-target="#dlg">💸 Yechish</button>
+      <button class="btn2 flex-1" th:hx-get="@{/m/wallet/{id}/deposit(id=${o.id})}" hx-target="#dlg">💰 Qo'yish</button>
+      <button th:class="${o.walletFrozen} ? 'btn' : 'btn-r'" th:text="${o.walletFrozen ? 'Faollashtirish' : 'Muzlatish'}"
+              th:hx-post="@{/admin/owners/{id}/freeze(id=${o.id},freeze=${!o.walletFrozen})}" hx-target="#sub" hx-confirm="Tasdiqlaysizmi?"></button></div>
+  </div>
+</div>
+
+<form th:fragment="m-wallet" class="space-y-3" th:hx-post="@{/admin/owners/{id}/wallet/{a}(id=${ownerId},a=${action})}" hx-target="#sub"
+      hx-on::after-request="if(event.detail.successful)dlg.close()">
+  <b th:text="${action=='withdraw'} ? 'Hamyondan pul yechish' : 'Hamyonga pul qo\'yish'"></b>
+  <div class="text-xs text-slate-400">Joriy balans: <b class="text-emerald-400" th:text="${@fmt.sum(balance)}"></b></div>
+  <input class="inp" name="amount" type="number" min="1000" step="1000" placeholder="Summa" required>
+  <input class="inp" name="note" placeholder="Izoh (ixtiyoriy)">
+  <div class="grid grid-cols-2 gap-2"><button type="button" class="btn2" onclick="dlg.close()">Bekor</button><button class="btn">Tasdiqlash</button></div>
+</form>
+
+<form th:fragment="m-owner-new" class="space-y-3" hx-post="/admin/owners" hx-target="#sub" hx-on::after-request="if(event.detail.successful)dlg.close()">
+  <b>Yangi maydon egasi</b>
+  <input class="inp" name="fullName" placeholder="Ism-familiya" required>
+  <input class="inp" name="phoneNumber" type="tel" placeholder="+998..." pattern="\+998[0-9]{9}" required>
+  <input class="inp font-mono" name="username" placeholder="Login" required>
+  <input class="inp" name="password" type="password" placeholder="Parol (kamida 4)" minlength="4" required>
+  <div class="grid grid-cols-2 gap-2"><button type="button" class="btn2" onclick="dlg.close()">Bekor</button><button class="btn">Yaratish</button></div>
+</form>
+
+<form th:fragment="m-commission" class="space-y-3" hx-post="/admin/commission/withdraw" hx-swap="none" hx-on::after-request="if(event.detail.successful)dlg.close()">
+  <b>Komissiyani yechib olish</b>
+  <div class="text-xs">Qoldiq: <b class="text-emerald-400" th:text="${@fmt.sum(available)}"></b></div>
+  <input class="inp" name="amount" type="number" min="1000" th:max="${available}" step="1000" required>
+  <input class="inp" name="note" placeholder="Izoh (ixtiyoriy)">
+  <div class="grid grid-cols-2 gap-2"><button type="button" class="btn2" onclick="dlg.close()">Bekor</button><button class="btn">Tasdiqlash</button></div>
+</form>
+
+<!-- O'yinlar (sana filtri serverda) -->
+<div th:fragment="admin-games" class="space-y-3">
+  <div class="card row"><input type="date" name="date" th:value="${date}" class="inp !w-auto" hx-get="/admin/games" hx-target="#sub">
+    <button class="btn2" hx-get="/admin/games" hx-target="#sub" hx-vals='{"date":""}'>Barchasi</button>
+    <span class="badge ok" th:text="${#lists.size(games)}+' ta'"></span></div>
+  <div th:each="g : ${games}" class="card text-xs">
+    <div class="row"><div><b th:text="${g.ownerName}+' (#'+${g.ownerId}+')'"></b><div class="text-amber-400 font-mono" th:text="${g.ownerPhone}"></div></div>
+      <div class="text-right"><span th:replace="~{::status(${g.status})}"></span><div class="text-[10px] text-slate-400" th:text="${g.createdAtLabel}"></div></div></div>
+    <div class="card !p-3">
+      <div class="row"><span>Stadion</span><b th:text="${g.stadiumName}"></b></div>
+      <div class="row"><span>Vaqt</span><b class="text-emerald-400 font-mono" th:text="${g.timeLabel}"></b></div>
+      <div class="row"><span>Mijoz</span><b class="text-sky-400 font-mono" th:text="'@'+${g.clientUsername}+' · '+${g.clientPhone}"></b></div>
+      <div class="row"><span>Zaklad</span><b class="text-emerald-400" th:text="${@fmt.sum(g.depositAmount)}"></b></div></div>
+  </div>
+</div>
+
+<!-- Maydonlar -->
+<div th:fragment="admin-stadiums" class="space-y-2">
+  <div th:each="s : ${stadiums}" class="card !p-3 row">
+    <div><b th:text="${s.name}"></b><div class="text-[11px] text-slate-400" th:text="'Owner #'+${s.ownerId}+' | '+${s.address}"></div></div>
+    <button th:class="${s.active} ? 'btn-r' : 'btn'" th:text="${s.active ? 'Nofaol qilish' : 'Tasdiqlash'}"
+            th:hx-post="@{/admin/stadiums/{id}/activate(id=${s.id},active=${!s.active})}" hx-target="#sub"></button></div>
+</div>
+
+<!-- Admin slot ochish -->
+<form th:fragment="admin-slots" class="card" hx-post="/admin/slots/generate" hx-swap="none">
+  <b>Kunlik slotlarni ochish</b>
+  <select name="stadiumId" class="inp"><option th:each="s : ${stadiums}" th:value="${s.id}" th:text="${s.name}+' (#'+${s.id}+')'"></option></select>
+  <input type="date" name="date" th:value="${today}" class="inp">
+  <div class="grid grid-cols-2 gap-2"><input name="startHour" type="number" value="9" min="0" max="23" class="inp"><input name="endHour" type="number" value="24" min="1" max="24" class="inp"></div>
+  <button class="btn w-full">Slotlarni ochish</button>
+</form>
+
+<!-- Joylashuv modali -->
+<div th:fragment="m-location" class="space-y-3">
+  <div class="row"><b>Joylashuvingizni belgilang</b><button class="btn2" onclick="dlg.close()">✕</button></div>
+  <div id="user-map" class="h-56 rounded-2xl overflow-hidden"></div>
+  <form hx-post="/location" hx-target="#main" hx-on::after-request="dlg.close()" class="space-y-2">
+    <input type="hidden" name="lat" id="u-lat" th:value="${lat}"><input type="hidden" name="lon" id="u-lon" th:value="${lon}">
+    <input class="inp" name="address" id="u-addr" th:value="${address}">
+    <div class="grid grid-cols-2 gap-2"><button type="button" class="btn2" onclick="pinGPS()">GPS orqali</button><button class="btn">Shu joyni tanlash</button></div>
+  </form>
+  <img src="data:," hidden onerror="initUserMap()">
+</div>
+
+</body>
+</html>

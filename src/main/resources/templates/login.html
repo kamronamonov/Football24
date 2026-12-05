@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<!-- src/main/resources/templates/login.html -->
+<html lang="uz" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="_csrf" th:content="${_csrf.token}"/>
+  <meta name="_csrf_header" th:content="${_csrf.headerName}"/>
+  <title>Stadion24 — Kirish</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <style type="text/tailwindcss">
+    @layer components {
+      .inp{@apply w-full px-4 py-3 rounded-2xl bg-slate-950 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500}
+      .btn{@apply w-full py-3.5 rounded-2xl text-sm font-black bg-emerald-500 text-slate-950 active:scale-95 transition}
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-white min-h-screen flex items-center">
+<div class="max-w-md w-full mx-auto p-5 space-y-4">
+  <h1 class="text-center text-xl font-black text-emerald-400">STADION24</h1>
+  <p th:if="${param.error}" class="text-rose-400 text-xs text-center">Telefon raqam yoki parol noto'g'ri!</p>
+  <p th:if="${regError}" th:text="${regError}" class="text-rose-400 text-xs text-center"></p>
+
+  <form th:action="@{/login}" method="post" class="space-y-3" id="login" th:hidden="${showReg == true}">
+    <input class="inp" name="username" placeholder="Login yoki +998..." required autocomplete="username">
+    <input class="inp" name="password" type="password" placeholder="Parol" required autocomplete="current-password">
+    <button class="btn">Kirish</button>
+    <a href="#reg" class="block text-center text-xs text-slate-400" onclick="login.hidden=true;reg.hidden=false">Ro'yxatdan o'tish</a>
+  </form>
+
+  <form th:action="@{/register}" method="post" class="space-y-3" id="reg" th:hidden="${showReg != true}">
+    <input class="inp" name="fullName" placeholder="Ism-familiya" required>
+    <input class="inp" name="username" placeholder="Login (kamida 3 belgi)" minlength="3" required>
+    <input class="inp text-emerald-400" id="phone" name="phoneNumber" placeholder="Telefon (Telegram orqali)" pattern="\+998[0-9]{9}" readonly required>
+    <button type="button" class="w-full py-3 rounded-2xl text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40" onclick="shareContact()">Telefon raqamni ulashish</button>
+    <input class="inp" name="password" type="password" placeholder="Parol (kamida 4 belgi)" minlength="4" required>
+    <button class="btn">Ro'yxatdan o'tish</button>
+    <a href="#login" class="block text-center text-xs text-slate-400" onclick="reg.hidden=true;login.hidden=false">Kirish</a>
+  </form>
+</div>
+<script>
+  const tg = window.Telegram?.WebApp;
+  try { tg?.ready(); tg?.expand(); } catch {}
+  if (tg?.initData) {
+    const csrfToken = document.querySelector('meta[name="_csrf"]')?.content;
+    const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.content;
+    const headers = { 'Content-Type': 'application/json' };
+    if (csrfToken && csrfHeader) headers[csrfHeader] = csrfToken;
+    fetch('/auth/telegram', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ initData: tg.initData })
+    }).then(r => { if (r.ok) location.href = '/'; });
+  }
+  function shareContact() {
+    const set = p => {
+      if (!p) return;
+      p = String(p).replace(/[\s\-()]/g, '');
+      p = p.startsWith('+') ? p : '+' + p;
+      if (!/^\+998\d{9}$/.test(p)) {
+        alert("Faqat O'zbekiston (+998) raqamlari!");
+        tg?.close?.();
+        return;
+      }
+      phone.value = p;
+    };
+    if (tg?.requestContact) {
+      tg.requestContact((ok, r) => ok && set(r?.responseUnsafe?.contact?.phone_number || r?.contact?.phone_number));
+    } else {
+      set(prompt('Test: +998XXXXXXXXX', '+998901234567'));
+    }
+  }
+</script>
+</body>
+</html>
