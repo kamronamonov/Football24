@@ -1,11 +1,11 @@
 package uz.stadion24.common;
 
-import com.stadion24.auth.entity.Role;
-import com.stadion24.auth.entity.User;
-import com.stadion24.auth.repository.UserRepository;
-import com.stadion24.stadium.repository.OwnerWalletRepository;
-import com.stadion24.stadium.repository.StadiumRepository;
-import com.stadion24.stadium.repository.StadiumSlotRepository;
+import uz.stadion24.auth.entity.Role;
+import uz.stadion24.auth.entity.User;
+import uz.stadion24.auth.repository.UserRepository;
+import uz.stadion24.stadium.repository.OwnerWalletRepository;
+import uz.stadion24.stadium.repository.StadiumRepository;
+import uz.stadion24.stadium.repository.StadiumSlotRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;

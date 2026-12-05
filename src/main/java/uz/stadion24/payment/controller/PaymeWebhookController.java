@@ -1,7 +1,7 @@
 package uz.stadion24.payment.controller;
 
-import com.stadion24.payment.dto.PaymeRpcDtos.*;
-import com.stadion24.payment.service.PaymeService;
+import uz.stadion24.payment.dto.PaymeRpcDtos.*;
+import uz.stadion24.payment.service.PaymeService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;

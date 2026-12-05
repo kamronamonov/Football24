@@ -9,6 +9,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -17,7 +18,13 @@ public class TelegramAuthValidator {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @Value("${telegram.bot.token}")
+    private String botToken;
+
     public JsonNode extractUser(String initData) {
+        if (initData == null || initData.isBlank()) {
+            return null;
+        }
         try {
             for (String pair : initData.split("&")) {
                 String[] parts = pair.split("=", 2);
@@ -32,10 +39,11 @@ public class TelegramAuthValidator {
         }
         return null;
     }
-    @Value("${telegram.bot.token}")
-    private String botToken;
 
     public boolean validate(String initData) {
+        if (initData == null || initData.isBlank() || botToken == null || botToken.isBlank()) {
+            return false;
+        }
         try {
             Map<String, String> params = new TreeMap<>();
             String receivedHash = null;
@@ -74,12 +82,12 @@ public class TelegramAuthValidator {
                 calculatedHash.append(String.format("%02x", b));
             }
 
-            return calculatedHash.toString().equals(receivedHash);
+            return MessageDigest.isEqual(
+                    calculatedHash.toString().getBytes(StandardCharsets.UTF_8),
+                    receivedHash.toLowerCase().getBytes(StandardCharsets.UTF_8)
+            );
         } catch (Exception e) {
             return false;
         }
-
-
     }
-
 }

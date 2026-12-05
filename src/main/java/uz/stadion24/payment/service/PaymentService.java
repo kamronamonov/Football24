@@ -1,14 +1,18 @@
 package uz.stadion24.payment.service;
 
-import com.stadion24.booking.entity.Booking;
-import com.stadion24.booking.repository.BookingRepository;
-import com.stadion24.booking.service.BookingService;
-import com.stadion24.payment.dto.PaymentDtos.*;
-import com.stadion24.payment.entity.Payment;
-import com.stadion24.payment.entity.PaymentProvider;
-import com.stadion24.payment.entity.PaymentStatus;
-import com.stadion24.payment.repository.PaymentRepository;
+import uz.stadion24.booking.entity.Booking;
+import uz.stadion24.booking.repository.BookingRepository;
+import uz.stadion24.booking.service.BookingService;
+import uz.stadion24.payment.dto.PaymentDtos.*;
+import uz.stadion24.payment.entity.Payment;
+import uz.stadion24.payment.entity.PaymentProvider;
+import uz.stadion24.payment.entity.PaymentStatus;
+import uz.stadion24.payment.repository.PaymentRepository;
+import uz.stadion24.stadium.entity.Stadium;
+import uz.stadion24.stadium.repository.StadiumRepository;
+import uz.stadion24.web.ViewModels.PayInitResult;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +26,7 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final BookingRepository bookingRepository;
     private final BookingService bookingService;
+    private final StadiumRepository stadiumRepository;
 
     @Value("${application.payment.click.service-id:12345}")
     private String clickServiceId;
@@ -37,10 +42,36 @@ public class PaymentService {
 
     public PaymentService(PaymentRepository paymentRepository,
                           BookingRepository bookingRepository,
-                          BookingService bookingService) {
+                          BookingService bookingService,
+                          StadiumRepository stadiumRepository) {
         this.paymentRepository = paymentRepository;
         this.bookingRepository = bookingRepository;
         this.bookingService = bookingService;
+        this.stadiumRepository = stadiumRepository;
+    }
+
+    @Transactional
+    public PayInitResult init(long bookingId, String providerName, long actorUserId, boolean isPrivileged, boolean isAdmin) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Bron topilmadi: " + bookingId));
+
+        boolean isBookingOwner = booking.getUserId().equals(actorUserId);
+        boolean isStadiumOwner = stadiumRepository.findById(booking.getStadiumId())
+                .map(Stadium::getOwnerId)
+                .map(oid -> oid.equals(actorUserId))
+                .orElse(false);
+
+        if (!isAdmin && !isBookingOwner && !isStadiumOwner) {
+            throw new AccessDeniedException("Ushbu to'lovni amalga oshirishga ruxsatingiz yo'q!");
+        }
+
+        PaymentProvider provider = PaymentProvider.valueOf(providerName.trim().toUpperCase());
+        if (provider == PaymentProvider.CASH && !isPrivileged) {
+            throw new AccessDeniedException("Naqd to'lov faqat maydon egasi yoki admin uchun!");
+        }
+
+        InitPaymentResponse res = initPayment(new InitPaymentRequest(bookingId, provider));
+        return new PayInitResult(provider == PaymentProvider.CASH ? null : res.paymentUrl());
     }
 
     // 1. To'lovni boshlash (Init Payment)

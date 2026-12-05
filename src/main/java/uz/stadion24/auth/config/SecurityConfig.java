@@ -1,9 +1,7 @@
 package uz.stadion24.auth.config;
 
-import com.stadion24.auth.security.JwtAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -11,18 +9,13 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
-
-    private final JwtAuthenticationFilter jwtAuthFilter;
-
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter) {
-        this.jwtAuthFilter = jwtAuthFilter;
-    }
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -30,33 +23,42 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
+    @Bean
+    public SecurityFilterChain filterChain(HttpSecurity http,
+                                           SecurityContextRepository securityContextRepository) throws Exception {
         http
-                .csrf(csrf -> csrf.disable())
+                .csrf(csrf -> csrf
+                        .ignoringRequestMatchers("/api/v1/payments/webhook/**", "/auth/telegram")
+                )
                 .headers(headers -> headers.frameOptions(frame -> frame.disable()))
-                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .securityContext(sc -> sc.securityContextRepository(securityContextRepository))
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
-                        // 1. Frontend va statik fayllar (TMA va brauzer uchun ochiq)
-                        .requestMatchers("/", "/index.html", "/app.js", "/static/**", "/css/**", "/js/**", "/favicon.ico", "/uploads/**", "/error").permitAll()
-
-                        // 2. Ochiq API endpointlar
-                        .requestMatchers("/api/v1/auth/**").permitAll()
-                        .requestMatchers("/api/v1/files/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/stadiums/**").permitAll()
+                        .requestMatchers("/login", "/register", "/auth/telegram", "/app.js",
+                                "/css/**", "/js/**", "/favicon.ico", "/uploads/**", "/error").permitAll()
                         .requestMatchers("/api/v1/payments/webhook/**").permitAll()
-
-                        // 3. Rollarga ajratilgan endpointlar
-                        .requestMatchers("/api/v1/owner/**").hasAnyRole("STADIUM_OWNER", "ADMIN")
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
-
-                        // 4. Himoyalangan endpointlar (Faqat token bilan)
-                        .requestMatchers("/api/v1/bookings/**").authenticated()
-                        .requestMatchers("/api/v1/payments/**").authenticated()
-                        .requestMatchers("/api/v1/feedbacks/**").authenticated()
-
+                        .requestMatchers("/owner/**", "/m/stadium/**", "/m/payout").hasAnyRole("STADIUM_OWNER", "ADMIN")
+                        .requestMatchers("/admin/**", "/m/owner-new", "/m/wallet/**", "/m/commission").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .formLogin(form -> form
+                        .loginPage("/login")
+                        .loginProcessingUrl("/login")
+                        .defaultSuccessUrl("/", true)
+                        .failureUrl("/login?error")
+                        .permitAll()
+                )
+                .logout(logout -> logout
+                        .logoutUrl("/logout")
+                        .logoutSuccessUrl("/login?logout")
+                        .invalidateHttpSession(true)
+                        .deleteCookies("JSESSIONID")
+                        .permitAll()
+                );
 
         return http.build();
     }

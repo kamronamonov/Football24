@@ -1,7 +1,7 @@
 package uz.stadion24.payment.controller;
 
-import com.stadion24.payment.dto.PaymentDtos.*;
-import com.stadion24.payment.service.PaymentService;
+import uz.stadion24.payment.dto.PaymentDtos.*;
+import uz.stadion24.payment.service.PaymentService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -18,12 +18,6 @@ public class PaymentController {
 
     public PaymentController(PaymentService paymentService) {
         this.paymentService = paymentService;
-    }
-
-    // TZ: /api/v1/bookings/{id}/pay-deposit ga mos so'rov
-    @PostMapping("/init")
-    public ResponseEntity<InitPaymentResponse> initPayment(@Valid @RequestBody InitPaymentRequest request) {
-        return ResponseEntity.ok(paymentService.initPayment(request));
     }
 
     // Click Merchant API webhook uchun (JSON va application/x-www-form-urlencoded formatlarini qabul qiladi)

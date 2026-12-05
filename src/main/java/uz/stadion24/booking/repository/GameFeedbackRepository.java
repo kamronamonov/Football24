@@ -1,6 +1,6 @@
 package uz.stadion24.booking.repository;
 
-import com.stadion24.booking.entity.GameFeedback;
+import uz.stadion24.booking.entity.GameFeedback;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;

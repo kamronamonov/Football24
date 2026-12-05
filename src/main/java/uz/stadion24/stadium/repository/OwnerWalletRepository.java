@@ -1,6 +1,6 @@
 package uz.stadion24.stadium.repository;
 
-import com.stadion24.stadium.entity.OwnerWallet;
+import uz.stadion24.stadium.entity.OwnerWallet;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

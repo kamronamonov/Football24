@@ -1,8 +1,8 @@
 package uz.stadion24.booking.service;
 
-import com.stadion24.booking.entity.Booking;
-import com.stadion24.booking.repository.BookingRepository;
-import com.stadion24.stadium.repository.StadiumSlotRepository;
+import uz.stadion24.booking.entity.Booking;
+import uz.stadion24.booking.repository.BookingRepository;
+import uz.stadion24.stadium.repository.StadiumSlotRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

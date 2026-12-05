@@ -1,6 +1,6 @@
 package uz.stadion24.booking.repository;
 
-import com.stadion24.booking.entity.Booking;
+import uz.stadion24.booking.entity.Booking;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

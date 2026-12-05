@@ -1,6 +1,6 @@
 package uz.stadion24.payment.dto;
 
-import com.stadion24.payment.entity.PaymentProvider;
+import uz.stadion24.payment.entity.PaymentProvider;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;

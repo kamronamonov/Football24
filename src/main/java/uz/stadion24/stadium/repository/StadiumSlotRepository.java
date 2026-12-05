@@ -1,6 +1,6 @@
 package uz.stadion24.stadium.repository;
 
-import com.stadion24.booking.entity.StadiumSlot;
+import uz.stadion24.booking.entity.StadiumSlot;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDateTime;

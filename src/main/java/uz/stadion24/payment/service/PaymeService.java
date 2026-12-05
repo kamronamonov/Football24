@@ -1,11 +1,11 @@
 package uz.stadion24.payment.service;
 
-import com.stadion24.booking.entity.Booking;
-import com.stadion24.booking.repository.BookingRepository;
-import com.stadion24.booking.service.BookingService;
-import com.stadion24.payment.dto.PaymeRpcDtos.*;
-import com.stadion24.payment.entity.PaymeTransaction;
-import com.stadion24.payment.repository.PaymeTransactionRepository;
+import uz.stadion24.booking.entity.Booking;
+import uz.stadion24.booking.repository.BookingRepository;
+import uz.stadion24.booking.service.BookingService;
+import uz.stadion24.payment.dto.PaymeRpcDtos.*;
+import uz.stadion24.payment.entity.PaymeTransaction;
+import uz.stadion24.payment.repository.PaymeTransactionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

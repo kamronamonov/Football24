@@ -1,20 +1,19 @@
 package uz.stadion24.auth.service;
 
-import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
-import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
+import com.google.api.client.googleapis.auth.oauth2.*;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
-import com.stadion24.auth.dto.AuthDtos.*;
-import com.stadion24.auth.entity.Role;
-import com.stadion24.auth.entity.User;
-import com.stadion24.auth.repository.UserRepository;
-import com.stadion24.auth.security.JwtService;
-import com.stadion24.auth.util.TelegramAuthValidator;
 import org.springframework.beans.factory.annotation.Value;
+import uz.stadion24.auth.dto.AuthDtos.*;
+import uz.stadion24.auth.entity.Role;
+import uz.stadion24.auth.entity.User;
+import uz.stadion24.auth.repository.UserRepository;
+import uz.stadion24.auth.util.TelegramAuthValidator;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import uz.stadion24.booking.service.TelegramNotificationService;
 
 import java.util.Collections;
 import java.util.UUID;
@@ -24,21 +23,18 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JwtService jwtService;
     private final TelegramAuthValidator telegramAuthValidator;
-    private final com.stadion24.booking.service.TelegramNotificationService telegramNotificationService;
+    private final TelegramNotificationService telegramNotificationService;
 
     @Value("${application.security.google.client-id:YOUR_GOOGLE_CLIENT_ID}")
     private String googleClientId;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
-                       JwtService jwtService,
                        TelegramAuthValidator telegramAuthValidator,
-                       com.stadion24.booking.service.TelegramNotificationService telegramNotificationService) {
+                       TelegramNotificationService telegramNotificationService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.jwtService = jwtService;
         this.telegramAuthValidator = telegramAuthValidator;
         this.telegramNotificationService = telegramNotificationService;
     }
@@ -153,8 +149,66 @@ public class AuthService {
         }
     }
 
+    @Transactional
+    public User registerWebUser(String fullName, String rawUsername, String rawPhone, String password) {
+        if (fullName == null || fullName.isBlank()) {
+            throw new IllegalArgumentException("Ism-familiya kiritilishi shart!");
+        }
+        if (rawUsername == null || rawUsername.trim().length() < 3) {
+            throw new IllegalArgumentException("Login kamida 3 ta belgidan iborat bo'lishi shart!");
+        }
+        if (password == null || password.trim().length() < 4) {
+            throw new IllegalArgumentException("Parol kamida 4 ta belgidan iborat bo'lishi shart!");
+        }
+        if (rawPhone == null || rawPhone.isBlank()) {
+            throw new IllegalArgumentException("Telefon raqami kiritilishi shart!");
+        }
+
+        String cleaned = rawPhone.replaceAll("[\\s\\-()]", "");
+        if (cleaned.startsWith("998") && !cleaned.startsWith("+")) {
+            cleaned = "+" + cleaned;
+        }
+        if (!cleaned.matches("^\\+998[0-9]{9}$")) {
+            throw new IllegalArgumentException("Faqat O'zbekiston (+998) telefon raqamlari qabul qilinadi!");
+        }
+
+        String username = rawUsername.trim();
+        if (userRepository.existsByPhoneNumber(cleaned)) {
+            throw new IllegalArgumentException("Ushbu telefon raqam allaqachon ro'yxatdan o'tgan!");
+        }
+        if (userRepository.existsByUsername(username)) {
+            throw new IllegalArgumentException("Ushbu login band qilingan, boshqa login tanlang!");
+        }
+
+        User user = new User(
+                fullName.trim(),
+                username,
+                passwordEncoder.encode(password.trim()),
+                Role.ROLE_USER,
+                "LOCAL"
+        );
+        user.setPhoneNumber(cleaned);
+        user = userRepository.save(user);
+
+        try {
+            telegramNotificationService.notifyAdminOnNewRegistration(
+                    user.getFullName(),
+                    user.getPhoneNumber(),
+                    user.getRole().name()
+            );
+        } catch (Exception ignored) {}
+
+        return user;
+    }
+
     // 4. Telegram orqali parolsiz kirish
     public AuthResponse loginWithTelegram(String initData) {
+        User user = authenticateTelegramUser(initData);
+        return buildResponse(user);
+    }
+
+    @Transactional
+    public User authenticateTelegramUser(String initData) {
         var userNode = telegramAuthValidator.extractUser(initData);
         if (userNode == null || !userNode.has("id")) {
             throw new BadCredentialsException("Yaroqsiz Telegram ma'lumotlari!");
@@ -162,11 +216,14 @@ public class AuthService {
 
         Long telegramId = userNode.get("id").asLong();
         String firstName = userNode.has("first_name") ? userNode.get("first_name").asText() : "Telegram User";
-        String username = userNode.has("username") ? userNode.get("username").asText() : "tg_" + telegramId;
+        String lastName = userNode.has("last_name") ? userNode.get("last_name").asText("") : "";
+        String fullName = (firstName + " " + lastName).trim();
+        String username = userNode.has("username") && !userNode.get("username").asText().isBlank()
+                ? userNode.get("username").asText().trim()
+                : "tg_" + telegramId;
         String photoUrl = userNode.has("photo_url") ? userNode.get("photo_url").asText() : null;
 
-        User user = findOrCreateTelegramUser(telegramId, firstName, username, photoUrl);
-        return buildResponse(user);
+        return findOrCreateTelegramUser(telegramId, fullName, username, photoUrl);
     }
 
     public User findOrCreateTelegramUser(Long telegramId, String firstName, String username, String photoUrl) {
@@ -179,11 +236,16 @@ public class AuthService {
                     return existing;
                 })
                 .orElseGet(() -> {
+                    String candidateUsername = (username != null && !username.isBlank()) ? username.trim() : "tg_" + telegramId;
+                    if (userRepository.existsByUsername(candidateUsername)) {
+                        candidateUsername = "tg_" + telegramId;
+                    }
                     User newUser = new User();
                     newUser.setTelegramId(telegramId);
-                    newUser.setFullName(firstName != null ? firstName : "Foydalanuvchi");
-                    newUser.setUsername(username != null ? username : "tg_" + telegramId);
+                    newUser.setFullName(firstName != null && !firstName.isBlank() ? firstName : "Foydalanuvchi");
+                    newUser.setUsername(candidateUsername);
                     newUser.setRole(Role.ROLE_USER);
+                    newUser.setAuthProvider("TELEGRAM");
                     newUser.setAvatarUrl(photoUrl);
                     newUser.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
                     return userRepository.save(newUser);
@@ -230,11 +292,10 @@ public class AuthService {
     }
 
     private AuthResponse buildResponse(User user) {
-        String token = jwtService.generateToken(user);
         return new AuthResponse(
                 user.getId(),
-                token,
-                "Bearer",
+                null,
+                "Session",
                 user.getUsername(),
                 user.getPhoneNumber() != null ? user.getPhoneNumber() : user.getUsername(),
                 user.getFullName(),

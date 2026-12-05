@@ -1,25 +1,31 @@
 package uz.stadion24.booking.service;
 
-import com.stadion24.auth.entity.User;
-import com.stadion24.auth.repository.UserRepository;
-import com.stadion24.booking.entity.Booking;
-import com.stadion24.booking.entity.StadiumSlot;
-import com.stadion24.booking.repository.BookingRepository;
-import com.stadion24.stadium.entity.OwnerWallet;
-import com.stadion24.stadium.entity.Stadium;
-import com.stadion24.stadium.repository.OwnerWalletRepository;
-import com.stadion24.stadium.repository.StadiumRepository;
-import com.stadion24.stadium.repository.StadiumSlotRepository;
+import uz.stadion24.auth.entity.User;
+import uz.stadion24.auth.repository.UserRepository;
+import uz.stadion24.booking.entity.*;
+import uz.stadion24.booking.repository.BookingRepository;
+import uz.stadion24.booking.repository.GameFeedbackRepository;
+import uz.stadion24.payment.repository.PaymentRepository;
+import uz.stadion24.stadium.entity.*;
+import uz.stadion24.stadium.repository.*;
+import uz.stadion24.web.ViewModels.BookingView;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
 public class BookingService {
+
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
 
     private final StadiumSlotRepository slotRepository;
     private final BookingRepository bookingRepository;
@@ -27,7 +33,8 @@ public class BookingService {
     private final UserRepository userRepository;
     private final OwnerWalletRepository ownerWalletRepository;
     private final TelegramNotificationService telegramNotificationService;
-    private final com.stadion24.payment.repository.PaymentRepository paymentRepository;
+    private final PaymentRepository paymentRepository;
+    private final GameFeedbackRepository feedbackRepository;
 
     public BookingService(StadiumSlotRepository slotRepository,
                           BookingRepository bookingRepository,
@@ -35,7 +42,8 @@ public class BookingService {
                           UserRepository userRepository,
                           OwnerWalletRepository ownerWalletRepository,
                           TelegramNotificationService telegramNotificationService,
-                          com.stadion24.payment.repository.PaymentRepository paymentRepository) {
+                          PaymentRepository paymentRepository,
+                          GameFeedbackRepository feedbackRepository) {
         this.slotRepository = slotRepository;
         this.bookingRepository = bookingRepository;
         this.stadiumRepository = stadiumRepository;
@@ -43,6 +51,7 @@ public class BookingService {
         this.ownerWalletRepository = ownerWalletRepository;
         this.telegramNotificationService = telegramNotificationService;
         this.paymentRepository = paymentRepository;
+        this.feedbackRepository = feedbackRepository;
     }
 
     @Transactional
@@ -62,6 +71,9 @@ public class BookingService {
 
         Stadium stadium = stadiumRepository.findById(slot.getStadiumId())
                 .orElseThrow(() -> new IllegalArgumentException("Stadion topilmadi!"));
+        if (!Boolean.TRUE.equals(stadium.getIsActive())) {
+            throw new IllegalStateException("Ushbu stadion hozirda faol emas!");
+        }
 
         // 1. Slot statusini HELD (muzlatilgan) ga o'tkazamiz
         slot.setStatus("HELD");
@@ -120,8 +132,8 @@ public class BookingService {
             OwnerWallet wallet = ownerWalletRepository.findByOwnerId(stadium.getOwnerId())
                     .orElseGet(() -> new OwnerWallet(stadium.getOwnerId()));
 
-            com.stadion24.payment.entity.Payment payment = paymentRepository.findByBookingId(booking.getId()).orElse(null);
-            boolean isCash = payment != null && payment.getProvider() == com.stadion24.payment.entity.PaymentProvider.CASH;
+            uz.stadion24.payment.entity.Payment payment = paymentRepository.findByBookingId(booking.getId()).orElse(null);
+            boolean isCash = payment != null && payment.getProvider() == uz.stadion24.payment.entity.PaymentProvider.CASH;
 
             if (isCash) {
                 // Naqd to'lov: online hamyon balansiga aralashmaydi, alohida cashIncome ga yoziladi
@@ -183,6 +195,9 @@ public class BookingService {
         if ("COMPLETED".equalsIgnoreCase(booking.getStatus())) {
             return booking;
         }
+        if (!"CONFIRMED".equalsIgnoreCase(booking.getStatus()) && !"PAID".equalsIgnoreCase(booking.getStatus())) {
+            throw new IllegalStateException("Faqat tasdiqlangan o'yinni yakunlash mumkin!");
+        }
 
         Stadium stadium = stadiumRepository.findById(booking.getStadiumId())
                 .orElseThrow(() -> new IllegalArgumentException("Stadion topilmadi!"));
@@ -190,8 +205,8 @@ public class BookingService {
         OwnerWallet wallet = ownerWalletRepository.findByOwnerId(stadium.getOwnerId())
                 .orElseGet(() -> new OwnerWallet(stadium.getOwnerId()));
 
-        com.stadion24.payment.entity.Payment payment = paymentRepository.findByBookingId(booking.getId()).orElse(null);
-        boolean isCash = payment != null && payment.getProvider() == com.stadion24.payment.entity.PaymentProvider.CASH;
+        uz.stadion24.payment.entity.Payment payment = paymentRepository.findByBookingId(booking.getId()).orElse(null);
+        boolean isCash = payment != null && payment.getProvider() == uz.stadion24.payment.entity.PaymentProvider.CASH;
 
         if (!isCash) {
             BigDecimal deposit = booking.getDepositAmount() != null ? booking.getDepositAmount() : BigDecimal.ZERO;
@@ -223,5 +238,121 @@ public class BookingService {
         }
 
         return bookingRepository.save(booking);
+    }
+
+    public List<BookingView> mine(Long userId) {
+        return bookingRepository.findAllByUserId(userId).stream()
+                .sorted(Comparator.comparing(Booking::getId).reversed())
+                .map(this::toView)
+                .toList();
+    }
+
+    public BookingView get(Long bookingId, Long actorUserId, boolean isAdmin) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Bron topilmadi: " + bookingId));
+        checkOwnerOrAdmin(booking, actorUserId, isAdmin);
+        return toView(booking);
+    }
+
+    @Transactional
+    public BookingView reserve(Long userId, Long slotId) {
+        Booking booking = reserveSlot(userId, slotId);
+        return toView(booking);
+    }
+
+    @Transactional
+    public void cancel(Long bookingId, Long actorUserId, boolean isAdmin) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Bron topilmadi: " + bookingId));
+        checkOwnerOrAdmin(booking, actorUserId, isAdmin);
+        if (!"PENDING".equalsIgnoreCase(booking.getStatus())) {
+            return;
+        }
+        cancelBooking(bookingId);
+    }
+
+    @Transactional
+    public void expireIfTimedOut(Long bookingId, Long actorUserId, boolean isAdmin) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Bron topilmadi: " + bookingId));
+        checkOwnerOrAdmin(booking, actorUserId, isAdmin);
+        if ("PENDING".equalsIgnoreCase(booking.getStatus()) && computeSecondsLeft(booking) <= 0) {
+            booking.setStatus("EXPIRED");
+            bookingRepository.save(booking);
+            if (booking.getSlotId() != null) {
+                slotRepository.findById(booking.getSlotId()).ifPresent(slot -> {
+                    if ("HELD".equalsIgnoreCase(slot.getStatus())) {
+                        slot.setStatus("FREE");
+                        slotRepository.save(slot);
+                    }
+                });
+            }
+        }
+    }
+
+    @Transactional
+    public void feedback(Long bookingId, Long actorUserId, boolean isAdmin,
+                         boolean ok, int rating, String comment, String contactPhone) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Bron topilmadi: " + bookingId));
+        checkOwnerOrAdmin(booking, actorUserId, isAdmin);
+        if (Boolean.TRUE.equals(booking.getFeedbackSubmitted())) {
+            throw new IllegalStateException("Bu o'yin uchun fikr allaqachon yuborilgan.");
+        }
+        if (!"CONFIRMED".equalsIgnoreCase(booking.getStatus()) && !"COMPLETED".equalsIgnoreCase(booking.getStatus())) {
+            throw new IllegalStateException("Faqat tasdiqlangan yoki yakunlangan o'yin uchun fikr qoldirish mumkin.");
+        }
+
+        GameFeedback fb = new GameFeedback(
+                booking.getId(),
+                booking.getUserId(),
+                booking.getStadiumId(),
+                ok,
+                Math.max(1, Math.min(5, rating)),
+                comment,
+                contactPhone
+        );
+        feedbackRepository.save(fb);
+        booking.setFeedbackSubmitted(true);
+        bookingRepository.save(booking);
+    }
+
+    public BookingView toView(Booking b) {
+        Stadium stadium = b.getStadiumId() != null ? stadiumRepository.findById(b.getStadiumId()).orElse(null) : null;
+        StadiumSlot slot = b.getSlotId() != null ? slotRepository.findById(b.getSlotId()).orElse(null) : null;
+
+        LocalDate date = slot != null && slot.getStartTime() != null ? slot.getStartTime().toLocalDate() : LocalDate.now();
+        String timeLabel = slot != null && slot.getStartTime() != null && slot.getEndTime() != null
+                ? slot.getStartTime().toLocalTime().format(TIME_FMT) + " - " + slot.getEndTime().toLocalTime().format(TIME_FMT) + " (" + date + ")"
+                : "#" + b.getSlotId();
+
+        return new BookingView(
+                b.getId(),
+                b.getStadiumId(),
+                date,
+                stadium != null ? stadium.getName() : "Stadion #" + b.getStadiumId(),
+                stadium != null ? stadium.getImageUrl() : null,
+                timeLabel,
+                b.getDepositAmount() != null ? b.getDepositAmount() : BigDecimal.ZERO,
+                b.getStatus(),
+                Boolean.TRUE.equals(b.getFeedbackSubmitted()),
+                computeSecondsLeft(b)
+        );
+    }
+
+    private void checkOwnerOrAdmin(Booking booking, Long actorUserId, boolean isAdmin) {
+        if (isAdmin) return;
+        if (booking.getUserId().equals(actorUserId)) return;
+        Stadium stadium = stadiumRepository.findById(booking.getStadiumId()).orElse(null);
+        if (stadium != null && stadium.getOwnerId().equals(actorUserId)) return;
+        throw new AccessDeniedException("Ushbu buyurtmaga ruxsat yo'q!");
+    }
+
+    private long computeSecondsLeft(Booking b) {
+        if (!"PENDING".equalsIgnoreCase(b.getStatus()) || b.getCreatedAt() == null) {
+            return 0L;
+        }
+        long elapsed = Duration.between(b.getCreatedAt(), LocalDateTime.now()).getSeconds();
+        return Math.max(0L, 600L - elapsed);
     }
 }

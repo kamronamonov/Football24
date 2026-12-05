@@ -1,7 +1,7 @@
 package uz.stadion24.auth.repository;
 
-import com.stadion24.auth.entity.Role;
-import com.stadion24.auth.entity.User;
+import uz.stadion24.auth.entity.Role;
+import uz.stadion24.auth.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;

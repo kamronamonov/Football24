@@ -1,6 +1,6 @@
 package uz.stadion24.auth.dto;
 
-import com.stadion24.auth.entity.Role;
+import uz.stadion24.auth.entity.Role;
 import jakarta.validation.constraints.NotBlank;
 
 public class AuthDtos {
